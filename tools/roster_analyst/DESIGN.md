@@ -56,7 +56,6 @@ wrong type is ignored with a warning.
 |---|---|
 | `balanceExponent` | exponent of the power mean of the stats (1 = weighted average) |
 | `lineup.subObjectiveWeight` / `reserveObjectiveWeight` | λ / λᵣ of the 5-1 MILP (0 < λᵣ < λ < 1) |
-| `lineup.roleWeights` | weight of each role's scores in the 5-1 objective (1 = neutral, displayed scores unchanged); also weighs the role gains of the recruitment section |
 | `lineup.signSynergy` | exact sign-chemistry optimisation |
 | `lineup.synergyTimeLimitSec` | branch & bound time limit |
 | `lineup.substitutionOrder` | order in which starters leave for their substitute during a set (starter slots; default 2 OH, 2 MB, OP — setter and libero never replaced) |
