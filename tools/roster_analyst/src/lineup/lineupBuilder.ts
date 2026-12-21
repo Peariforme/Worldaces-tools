@@ -49,6 +49,11 @@
  * chemistry can go to the bench (Δ > 0). Checked against an exhaustive
  * enumeration (tools/verifyLineup.ts).
  *
+ * Role weights (settings.lineup.roleWeights, 1 by default): the scores above
+ * are multiplied by the weight of the slot's role while optimizing. Scores are
+ * only compared within a role, so domination and order are unaffected; the
+ * result holds the original (unweighted) scores.
+ *
  * These constraints are applied in post-processing by a simple swap:
  * the MILP selects the two best available players,
  * then we assign them to the right slot by score.
@@ -169,6 +174,9 @@ export class LineupBuilder {
     /** Order in which the starters are replaced during a set (see signChemistry.ts). */
     static get substitutionOrder(): string[] { return SETTINGS.lineup.substitutionOrder; }
 
+    /** Weight of each role in the objective (see settings.ts). */
+    static get roleWeights(): Record<RoleName, number> { return SETTINGS.lineup.roleWeights; }
+
     /** Already optimized results, keyed by pool contents (see buildOptimalLineup). */
     private static cache = new Map<string, { best: ModelSolution; synergyValue: number }>();
 
@@ -281,11 +289,19 @@ export class LineupBuilder {
         }
         const key = JSON.stringify([
             starterDefs, subSlotDefs, LineupBuilder.signSynergy, LineupBuilder.substitutionOrder,
-            LineupBuilder.subObjectiveWeight, LineupBuilder.reserveObjectiveWeight,
+            LineupBuilder.subObjectiveWeight, LineupBuilder.reserveObjectiveWeight, LineupBuilder.roleWeights,
             Object.entries(pools).map(([r, pool]) =>
                 [r, pool.map((sp) => [sp.player.fullName, sp.score, sp.signScore, sp.player.sign])]),
         ]);
         return { key, pools };
+    }
+
+    /** Pools with scores multiplied by their role's weight (unchanged when it is 1). */
+    private static weightPools(pools: Record<string, ScoredPlayer[]>): Record<string, ScoredPlayer[]> {
+        return Object.fromEntries(Object.entries(pools).map(([role, pool]) => {
+            const w = LineupBuilder.roleWeights[role as RoleName] ?? 1;
+            return [role, w === 1 ? pool : pool.map((sp) => ({ ...sp, score: sp.score * w, signScore: sp.signScore * w }))];
+        }));
     }
 
     // ─── Static helpers ───────────────────────────────────────────────────────
@@ -506,15 +522,25 @@ export class LineupBuilder {
         const { key: cacheKey, pools } = LineupBuilder.cacheEntryOf(this.allRankings, starterDefs, subSlotDefs);
         let cached = LineupBuilder.cache.get(cacheKey);
         if (!cached) {
+            const weighted = LineupBuilder.weightPools(pools);
             // 1) MILP without chemistry (score without sign bonus, strict domination).
-            let best = this.solveModel(starterDefs, subSlotDefs, pools);
+            let best = this.solveModel(starterDefs, subSlotDefs, weighted);
             let synergyValue = 0;
 
             // 2) Sign synergy: exact branch & bound over the starters,
             //    optimal bench/reserve with fixed starters.
             if (LineupBuilder.signSynergy) {
-                ({ best, synergyValue } = this.optimizeSignSynergy(starterDefs, subSlotDefs, pools, best, orderConstraints));
+                ({ best, synergyValue } = this.optimizeSignSynergy(starterDefs, subSlotDefs, weighted, best, orderConstraints));
             }
+            // Back to the original scores (the objective stays weighted).
+            const original = (role: RoleName) => (sp: ScoredPlayer | null) =>
+                sp && (pools[role].find((o) => o.player.fullName === sp.player.fullName) ?? null);
+            best = {
+                starters:  best.starters.map((sp, i) => original(starterDefs[i].role)(sp)),
+                subs:      best.subs.map((sp, j) => original(subSlotDefs[j].role)(sp)),
+                reserves:  best.reserves.map((sp, j) => original(subSlotDefs[j].role)(sp)),
+                objective: best.objective,
+            };
             cached = { best, synergyValue };
             LineupBuilder.cache.set(cacheKey, cached);
         }

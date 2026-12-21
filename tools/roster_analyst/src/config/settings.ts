@@ -38,6 +38,13 @@ export interface Settings {
          * λ · mean_k [C(state k) − C(starting 7)].
          */
         substitutionOrder: string[];
+        /**
+         * Weight of each role in the 5-1 objective (1 = neutral). A point of
+         * score at a role weighing 0.5 counts half as much as at a role
+         * weighing 1, for starters, substitutes and reserves alike. It only
+         * decides who plays where: displayed scores are not changed.
+         */
+        roleWeights: Record<RoleName, number>;
     };
 
     availability: {
@@ -104,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
             "Front Middle Blocker", "Back Middle Blocker",
             "Opposite",
         ],
+        roleWeights: { setter: 1, outsideHitter: 1, middleBlocker: 1, oppositeHitter: 1, libero: 1 },
     },
     availability: {
         declineExceptionalMinGain: 5,
@@ -190,6 +198,7 @@ export function resolveSettings(override?: unknown): Settings {
     merge(s as unknown as Record<string, unknown>, override, "", FREE_KEYS);
     sanitizeLiberoPhases(s);
     sanitizeSubstitutionOrder(s);
+    sanitizeRoleWeights(s);
     if (!(s.lineup.reserveObjectiveWeight < s.lineup.subObjectiveWeight && s.lineup.subObjectiveWeight < 1)) {
         console.warn(
             "⚠️  settings.lineup: expected 0 < reserveObjectiveWeight < subObjectiveWeight < 1 " +
@@ -204,6 +213,15 @@ export const STARTER_SLOTS = [
     "Setter", "Front Outside Hitter", "Back Outside Hitter", "Opposite",
     "Front Middle Blocker", "Back Middle Blocker", "Libero",
 ];
+
+/** Role weights must be positive: 0 or less would leave the choice of the slot open. */
+function sanitizeRoleWeights(s: Settings): void {
+    for (const [role, w] of Object.entries(s.lineup.roleWeights) as [RoleName, number][]) {
+        if (Number.isFinite(w) && w > 0) continue;
+        console.warn(`⚠️  settings.lineup.roleWeights.${role}: positive number expected, 1 used.`);
+        s.lineup.roleWeights[role] = 1;
+    }
+}
 
 /** Substitution order: drops unknown slots and duplicates (with a warning). */
 function sanitizeSubstitutionOrder(s: Settings): void {
